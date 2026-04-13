@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>傳播科系就業身價地圖 - 跨圖表連動版</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-color: #F4F6F9;
+            --card-bg: #FFFFFF;
+            --text-main: #2C3E50;
+            --color-primary: #3498DB;
+            --color-alert: #E74C3C;
+            --color-safe: #27AE60;
+            --border-radius: 12px;
+        }
+
+        body { font-family: 'PingFang TC', 'Microsoft JhengHei', sans-serif; background-color: var(--bg-color); color: var(--text-main); margin: 0; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .card { background: var(--card-bg); border-radius: var(--border-radius); padding: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .header { display: flex; justify-content: space-between; align-items: center; border-left: 6px solid var(--color-primary); }
+        .header-title h1 { margin: 0; font-size: 24px; }
+        .header-title p { margin: 5px 0 0 0; color: #7F8C8D; font-size: 14px; }
+        
+        .toggle-container { text-align: right; }
+        .toggle-container span { display: block; font-size: 12px; color: #7F8C8D; margin-bottom: 5px; }
+        .btn-toggle { background: #2C3E50; color: white; border: none; padding: 8px 15px; border-radius: 6px; cursor: pointer; font-weight: bold; transition: 0.3s; }
+        .btn-toggle:hover { background: #34495E; transform: translateY(-2px); }
+
+        .controls { display: flex; align-items: center; gap: 15px; }
+        select { padding: 10px 15px; border-radius: 8px; border: 1px solid #ccd1d9; font-size: 16px; font-weight: bold; background: #f8f9fa; cursor: pointer; }
+
+        .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 20px; }
+        .kpi-card { border-top: 4px solid var(--color-primary); text-align: center; transition: 0.3s; }
+        .kpi-card.alert { border-top: 4px solid var(--color-alert); background-color: #FDEDEC; }
+        .kpi-title { font-size: 14px; color: #7F8C8D; margin-bottom: 10px; }
+        .kpi-value { font-size: 32px; font-weight: 900; }
+        .kpi-sub { font-size: 13px; margin-top: 8px; color: #95A5A6; }
+        .alert-text { color: var(--color-alert); font-weight: bold; }
+
+        .charts-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .full-width { grid-column: span 2; }
+        .chart-box { min-height: 350px; position: relative; }
+        .chart-container { position: relative; height: 300px; width: 100%; }
+        
+        /* 視覺引導：強調圖表間的互動關係 */
+        .chart-instruction { font-size: 13px; color: #E67E22; text-align: center; margin-bottom: 10px; font-weight: bold; display: flex; justify-content: center; align-items: center; gap: 5px; }
+        .chart-instruction.linked { color: #27AE60; }
+        
+        .insight-box { background: #E8F8F5; color: #117A65; padding: 12px; border-radius: 6px; text-align: center; font-size: 14px; font-weight: bold; margin-top: 15px; border: 1px dashed #117A65; transition: all 0.3s ease; }
+        .source { text-align: right; font-size: 12px; color: #95A5A6; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header card">
+        <div class="header-title">
+            <h1>🎓 傳播科系就業身價地圖 (跨圖表聯動版)</h1>
+            <p>數據來源：104 薪資情報、勞動部 112 年大專生就業導航調查</p>
+        </div>
+        <div class="toggle-container">
+            <span id="salaryModeText">目前視角：月薪 (NT$)</span>
+            <button class="btn-toggle" onclick="toggleSalaryMode()">🔄 切換為預估年薪</button>
+        </div>
+    </div>
+
+    <div class="controls card">
+        <strong>🎯 選擇探索職務：</strong>
+        <select id="jobSelect" onchange="resetAndRebuildDashboard()">
+            <optgroup label="廣告學系">
+                <option value="adv_planner">廣告文案 / 行銷企劃</option>
+                <option value="adv_pm">專案經理 (PM)</option>
+            </optgroup>
+            <optgroup label="新聞學系">
+                <option value="news_reporter">記者 / 採訪人員</option>
+                <option value="news_pr">媒體公關 / 宣傳</option>
+            </optgroup>
+            <optgroup label="廣電學系">
+                <option value="rtv_editor">影音剪輯 / 後製</option>
+                <option value="rtv_producer">企劃 / 節目製作</option>
+            </optgroup>
+        </select>
+    </div>
+
+    <div class="kpi-grid">
+        <div class="card kpi-card">
+            <div class="kpi-title" id="title-base">💰 目前選定起薪</div>
+            <div class="kpi-value" id="val-base">--</div>
+            <div class="kpi-sub" id="sub-base">以大學新鮮人 P50 為基準</div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-title">🎓 研究所學歷溢價</div>
+            <div class="kpi-value" id="val-premium">--</div>
+            <div class="kpi-sub">相較學士學位之增幅</div>
+        </div>
+        <div class="card kpi-card" id="kpi-alert">
+            <div class="kpi-title" id="title-alert">⚖️ 市場身價狀態</div>
+            <div class="kpi-value" id="val-alert">--</div>
+            <div class="kpi-sub alert-text" id="sub-alert">--</div>
+        </div>
+    </div>
+
+    <div class="charts-layout">
+        <div class="card chart-box">
+            <div class="chart-instruction">👆 【主控台】點擊下方柱狀體，自動篩選右側與下方圖表</div>
+            <div class="chart-container"><canvas id="eduBarChart"></canvas></div>
+            <div id="dynamicInsight" class="insight-box">全覽模式：目前顯示整體平均數據，點擊長條圖以進行學歷篩選。</div>
+        </div>
+
+        <div class="card chart-box">
+            <div class="chart-instruction linked" id="radarInstruction">🕸️ 各產業起薪戰力 (全覽平均)</div>
+            <div class="chart-container"><canvas id="industryRadarChart"></canvas></div>
+        </div>
+
+        <div class="card chart-box full-width">
+            <div class="chart-instruction linked" id="lineInstruction">📈 職涯成長軌跡 (全覽平均)</div>
+            <div class="chart-container"><canvas id="rangeLineChart"></canvas></div>
+        </div>
+    </div>
+    <div class="source">* 註：預估年薪以「月薪 × 14 個月」計算。點擊長條圖可檢視該學歷的專屬產業雷達與薪資成長斜率。</div>
+</div>
+
+<script>
+    const dataSet = {
+        'adv_planner': {
+            baseValue: 34000, premiumValue: '21.6%', isAlert: false, alertMsg: "符合市場平均行情",
+            eduLabels: ['私立大學', '公立大學', '私立研究所', '公立研究所'],
+            eduValues: [34000, 36000, 38000, 41000],
+            industryLabels: ['廣告代理商', '公關公司', '品牌行銷部', '綜合媒體業'],
+            industryValues: [37000, 39000, 45000, 40000],
+            rangeLabels: ['新鮮人', '2-3年經驗', '5-7年資深', '主管職'],
+            rangeValues: [34000, 41000, 48000, 61000]
+        },
+        'adv_pm': {
+            baseValue: 40000, premiumValue: '20.0%', isAlert: false, alertMsg: "高薪資成長潛力職缺",
+            eduLabels: ['私立大學', '公立大學', '私立研究所', '公立研究所'],
+            eduValues: [40000, 43000, 44000, 48000],
+            industryLabels: ['廣告代理商', '科技業PM', '電商平台', '顧問公司'],
+            industryValues: [44000, 58000, 52000, 60000],
+            rangeLabels: ['基層專員', '專案經理', '資深經理', '專案總監'],
+            rangeValues: [45000, 58000, 64000, 75000]
+        },
+        'news_reporter': {
+            baseValue: 35000, premiumValue: '18.5%', isAlert: false, alertMsg: "媒體業基準起薪",
+            eduLabels: ['私立大學', '公立大學', '私立研究所', '公立研究所'],
+            eduValues: [35000, 36000, 39000, 42000],
+            industryLabels: ['電視新聞台', '報社期刊', '網路媒體', '獨立自媒體'],
+            industryValues: [38000, 35000, 37000, 40000],
+            rangeLabels: ['實習/助理', '採訪記者', '資深主跑', '採訪主任'],
+            rangeValues: [32000, 36000, 48000, 60000]
+        },
+        'rtv_editor': {
+            baseValue: 32500, premiumValue: '15.1%', isAlert: true, alertMsg: "起薪低於全國基準 (33k)",
+            eduLabels: ['私立大學', '公立大學', '私立研究所', '公立研究所'],
+            eduValues: [32500, 34500, 36000, 38000],
+            industryLabels: ['電視台後製', '影視製作公司', '廣告製作', 'YouTuber團隊'],
+            industryValues: [34000, 36000, 40000, 42000],
+            rangeLabels: ['助理剪輯', '剪輯師', '資深剪輯/特效', '後製總監'],
+            rangeValues: [32000, 38000, 48000, 65000]
+        }
+    };
+
+    let charts = {};
+    let isAnnual = false; 
+    let selectedEduIndex = null; // 【核心變數】記錄使用者點擊了哪個學歷長條
+
+    function initCharts() {
+        Chart.defaults.font.family = "'PingFang TC', 'Microsoft JhengHei', sans-serif";
+
+        // 1. 長條圖 (主控台)
+        const ctx1 = document.getElementById('eduBarChart').getContext('2d');
+        charts.edu = new Chart(ctx1, {
+            type: 'bar',
+            data: { labels: [], datasets: [{ label: '起薪行情', data: [], backgroundColor: [], borderRadius: 6 }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                onClick: (e, activeEls) => {
+                    if(activeEls.length > 0) {
+                        const idx = activeEls[0].index;
+                        // 如果點擊同一個，則取消選取；否則設定為選取的 Index
+                        selectedEduIndex = (selectedEduIndex === idx) ? null : idx;
+                        updateDashboard(); // 重新計算所有連動圖表
+                    }
+                },
+                plugins: { legend: { display: false } }
+            }
+        });
+
+        // 2. 雷達圖 (被動連動)
+        const ctx2 = document.getElementById('industryRadarChart').getContext('2d');
+        charts.radar = new Chart(ctx2, {
+            type: 'radar',
+            data: { labels: [], datasets: [{ label: '產業戰力', data: [], backgroundColor: 'rgba(46, 204, 113, 0.3)', borderColor: '#27AE60', pointBackgroundColor: '#2ecc71', borderWidth: 2 }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { r: { beginAtZero: true, min: 30000, ticks: { stepSize: 5000 } } } }
+        });
+
+        // 3. 折線圖 (被動連動)
+        const ctx3 = document.getElementById('rangeLineChart').getContext('2d');
+        charts.line = new Chart(ctx3, {
+            type: 'line',
+            data: { labels: [], datasets: [{ label: '成長軌跡', data: [], borderColor: '#E74C3C', backgroundColor: 'rgba(231, 76, 60, 0.1)', fill: true, tension: 0.4, pointRadius: 6, borderWidth: 3 }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: false } } }
+        });
+
+        updateDashboard();
+    }
+
+    // 當改變職業選單時，清空學歷篩選狀態
+    function resetAndRebuildDashboard() {
+        selectedEduIndex = null;
+        updateDashboard();
+    }
+
+    // 核心連動邏輯
+    function updateDashboard() {
+        const jobKey = document.getElementById('jobSelect').value;
+        const data = dataSet[jobKey] || dataSet['adv_planner'];
+        const annualMultiplier = isAnnual ? 14 : 1;
+
+        // 【連動計算引擎】
+        // 如果有選定特定學歷，計算該學歷相對於基底(私立大學)的「溢價乘數」
+        let eduMultiplier = 1;
+        let growthSlopeBonus = 0; // 高學歷在後期的升遷加速紅利
+
+        if (selectedEduIndex !== null) {
+            eduMultiplier = data.eduValues[selectedEduIndex] / data.eduValues[0];
+            // 越高的學歷(index越大)，後期的斜率越陡
+            growthSlopeBonus = selectedEduIndex * 0.04; 
+        }
+
+        // ================= 更新 KPI =================
+        const displayBase = selectedEduIndex !== null ? data.eduValues[selectedEduIndex] : data.baseValue;
+        document.getElementById('val-base').innerText = (displayBase * annualMultiplier).toLocaleString();
+        document.getElementById('title-base').innerText = selectedEduIndex !== null ? `💰 ${data.eduLabels[selectedEduIndex]}起薪` : "💰 私立學士平均起薪";
+        
+        document.getElementById('val-premium').innerText = data.premiumValue;
+        document.getElementById('val-alert').innerText = data.isAlert ? "起薪偏低" : "表現穩定";
+        document.getElementById('sub-alert').innerText = data.alertMsg;
+
+        const alertCard = document.getElementById('kpi-alert');
+        if(data.isAlert) {
+            alertCard.classList.add('alert');
+            document.getElementById('title-alert').innerText = "⚠️ 高風險低薪警示";
+        } else {
+            alertCard.classList.remove('alert');
+            document.getElementById('title-alert').innerText = "✅ 市場狀態安全";
+        }
+
+        // ================= 更新主控長條圖 (包含顏色高亮) =================
+        charts.edu.data.labels = data.eduLabels;
+        charts.edu.data.datasets[0].data = data.eduValues.map(v => v * annualMultiplier);
+        
+        // 視覺焦點：選中的亮藍色，沒選中的半透明灰色
+        charts.edu.data.datasets[0].backgroundColor = data.eduLabels.map((_, i) => {
+            if (selectedEduIndex === null) return '#3498DB'; // 全覽模式
+            return i === selectedEduIndex ? '#E67E22' : 'rgba(189, 195, 199, 0.4)'; // 選中模式(橘色強調)
+        });
+        charts.edu.update();
+
+        // ================= 更新被動雷達圖 (套用學歷乘數) =================
+        charts.radar.data.labels = data.industryLabels;
+        // 將基準產業薪水 * 學歷溢價乘數
+        charts.radar.data.datasets[0].data = data.industryValues.map(v => Math.round(v * eduMultiplier * annualMultiplier));
+        charts.radar.options.scales.r.min = 30000 * annualMultiplier;
+        
+        // 變色回饋
+        charts.radar.data.datasets[0].backgroundColor = selectedEduIndex !== null ? 'rgba(230, 126, 34, 0.3)' : 'rgba(46, 204, 113, 0.3)';
+        charts.radar.data.datasets[0].borderColor = selectedEduIndex !== null ? '#E67E22' : '#27AE60';
+        charts.radar.update();
+
+        // ================= 更新被動折線圖 (套用學歷與成長紅利) =================
+        charts.line.data.labels = data.rangeLabels;
+        charts.line.data.datasets[0].data = data.rangeValues.map((v, stepIndex) => {
+            // 基礎薪水 * 學歷乘數 * (1 + 隨年資遞增的額外紅利)
+            return Math.round(v * eduMultiplier * annualMultiplier * (1 + (stepIndex * growthSlopeBonus)));
+        });
+        
+        // 變色回饋
+        charts.line.data.datasets[0].borderColor = selectedEduIndex !== null ? '#E67E22' : '#E74C3C';
+        charts.line.data.datasets[0].backgroundColor = selectedEduIndex !== null ? 'rgba(230, 126, 34, 0.1)' : 'rgba(231, 76, 60, 0.1)';
+        charts.line.update();
+
+        // ================= 更新動態文字提示 =================
+        const insightBox = document.getElementById('dynamicInsight');
+        const radarText = document.getElementById('radarInstruction');
+        const lineText = document.getElementById('lineInstruction');
+
+        if (selectedEduIndex !== null) {
+            const label = data.eduLabels[selectedEduIndex];
+            insightBox.innerHTML = `🔍 <b>跨圖表篩選中：</b>已鎖定【${label}】。<br>右側與下方的數據已自動變形，展現該學歷的專屬戰力與加速成長斜率。再次點擊長條圖可解除篩選。`;
+            insightBox.style.backgroundColor = '#FEF5E7';
+            insightBox.style.borderColor = '#E67E22';
+            insightBox.style.color = '#D35400';
+            
+            radarText.innerHTML = `🕸️ 各產業起薪戰力 <span style="color:#E67E22;">(已篩選：${label})</span>`;
+            lineText.innerHTML = `📈 職涯成長軌跡 <span style="color:#E67E22;">(已篩選：${label})</span>`;
+        } else {
+            insightBox.innerHTML = `全覽模式：目前顯示整體平均數據，👉 <b>點擊上方長條圖</b>以進行學歷篩選。`;
+            insightBox.style.backgroundColor = '#E8F8F5';
+            insightBox.style.borderColor = '#117A65';
+            insightBox.style.color = '#117A65';
+            
+            radarText.innerHTML = `🕸️ 各產業起薪戰力 (全覽平均)`;
+            lineText.innerHTML = `📈 職涯成長軌跡 (全覽平均)`;
+        }
+    }
+
+    function toggleSalaryMode() {
+        isAnnual = !isAnnual;
+        document.getElementById('salaryModeText').innerText = isAnnual ? "目前視角：預估年薪 (x14個月)" : "目前視角：月薪 (NT$)";
+        const btn = document.querySelector('.btn-toggle');
+        btn.innerText = isAnnual ? "🔄 切換回月薪" : "🔄 切換為預估年薪";
+        updateDashboard(); 
+    }
+
+    window.onload = initCharts;
+</script>
+
+</body>
+</html>
